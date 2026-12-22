@@ -14,8 +14,9 @@ const logStream = fs.createWriteStream('/hdd1/clashapp/data/logs/server.log', { 
 const logPath = '/hdd1/clashapp/data/logs/server.log';
 const attackLogPath = '/hdd1/clashapp/logs/attacks.log';
 const maxFileSize = 5 * 1024 * 1024;
-const roomPlayers = {};
-const roomSettings = {};
+// No prototype: room IDs come from clients, "__proto__" must be an ordinary key
+const roomPlayers = Object.create(null);
+const roomSettings = Object.create(null);
 const correctAnswerTimers = {};
 
 // FIX: wss und validChamps auf Modul-Ebene deklarieren
@@ -69,7 +70,10 @@ function startWS() {
       console.log('\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Client websocket connection initiated from \x1b[4m%s\x1b[0m:%d', new Date().toLocaleTimeString(), clientIP, ws._socket.remotePort);
       console.log("\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Total clients connected: %d", new Date().toLocaleTimeString(), wss.clients.size);
 
-      ws.on('message', function message(data) {
+      // Without this listener ws throws on protocol errors (bad frame, oversized payload) and takes the server down
+      ws.on('error', (error) => logHandlerError(error));
+
+      ws.on('message', guard(function message(data) {
         const newClient = clientIP + ':' + req.socket.remotePort;
         let dataAsString = data.toString();
         if(Array.from(dataAsString)[0] == "{"){
@@ -543,8 +547,8 @@ function startWS() {
           } else if(dataAsJSON.request == "changeDifficulty"){
             const validDifficulties = ['easy', 'medium', 'hard'];
             if (validDifficulties.includes(dataAsJSON.difficulty)) {
-              if (roomSettings.hasOwnProperty(dataAsJSON.roomid)) {
-                if (!roomSettings[dataAsJSON.roomid].hasOwnProperty('Difficulty')) {
+              if (Object.hasOwn(roomSettings, dataAsJSON.roomid)) {
+                if (!Object.hasOwn(roomSettings[dataAsJSON.roomid], 'Difficulty')) {
                     console.error(`Room ${dataAsJSON.roomid} does not have the 'Difficulty' attribute`);
                 } else {
                     roomSettings[dataAsJSON.roomid]['Difficulty'] = dataAsJSON.difficulty;
@@ -563,11 +567,11 @@ function startWS() {
             lastClient = newClient;
           }
         }
-      });
+      }));
 
       ws.send('Handshake successful: Server received client request and answered.');
 
-      ws.on('close', function close() {
+      ws.on('close', guard(function close() {
         console.log('\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Connection of client closed from %s:%d', new Date().toLocaleTimeString(), clientIP, ws._socket.remotePort);
         console.log("\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Total clients connected: %d", new Date().toLocaleTimeString(), wss.clients.size);
 
@@ -600,7 +604,7 @@ function startWS() {
             }
           }
         });
-      });
+      }));
     });
 }
 
@@ -820,6 +824,21 @@ export function broadcastAll(message){
     client.send(message);
   });
   console.log("\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Following message sent to all connected users: %s", new Date().toLocaleTimeString(), message);
+}
+
+// A single bad client message must not end the process for everyone (uncaughtException exits)
+function guard(handler) {
+  return function (...args) {
+    try {
+      return handler.apply(this, args);
+    } catch (error) {
+      logHandlerError(error);
+    }
+  };
+}
+
+function logHandlerError(error) {
+  console.log('\x1b[2m[%s]\x1b[0m [\x1b[35mWS-Server\x1b[0m]: Ignored invalid client input: %s', new Date().toLocaleTimeString(), error.message);
 }
 
 function trimLogFileIfNeeded() {
