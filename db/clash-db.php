@@ -482,13 +482,10 @@ class DB {
      * @codeCoverageIgnore
      */
     public function addPoints($username, $points) {
-        $sql = $this->db->prepare("UPDATE minigames SET points = points + ? WHERE username = ?");
+        $sql = $this->db->prepare("INSERT INTO minigames (id, username, points) SELECT id, username, ? FROM users WHERE username = ?
+            ON DUPLICATE KEY UPDATE points = minigames.points + VALUES(points)"); // Accounts older than the after_user_insert trigger have no row yet
         $sql->bind_param('is', $points, $username);
-        if ($sql->execute()) {
-            return true;
-        } else {
-            return false;
-        }
+        return $sql->execute() && $sql->affected_rows > 0;
     }
 
     /**
@@ -525,7 +522,7 @@ class DB {
      * @codeCoverageIgnore
      */
     public function getTopPlayers() {
-        $sql = "SELECT username, points FROM minigames ORDER BY points DESC LIMIT 10";
+        $sql = "SELECT username, points FROM minigames WHERE points > 0 ORDER BY points DESC LIMIT 10";
         $stmt = $this->db->prepare($sql);
     
         if ($stmt) {
