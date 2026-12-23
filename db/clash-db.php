@@ -489,10 +489,20 @@ class DB {
     }
 
     /**
+     * CREATE TABLE warframe_scores (username VARCHAR(22) NOT NULL PRIMARY KEY, points INT NOT NULL DEFAULT 0) CHARSET=utf8mb4;
      * @codeCoverageIgnore
      */
-    public function getPoints($username) {
-        $sql = $this->db->prepare("SELECT points FROM minigames WHERE username = ?");
+    public function addWarframePoints($name, $points) { // Warframe has no accounts, only custom names
+        $sql = $this->db->prepare("INSERT INTO warframe_scores (username, points) VALUES (?, ?) ON DUPLICATE KEY UPDATE points = points + VALUES(points)");
+        $sql->bind_param('si', $name, $points);
+        return $sql->execute();
+    }
+
+    /**
+     * @codeCoverageIgnore
+     */
+    public function getPoints($username, $table = 'minigames') { // $table is never user input
+        $sql = $this->db->prepare("SELECT points FROM $table WHERE username = ?");
         $sql->bind_param('s', $username);
         $sql->execute();
         $result = $sql->get_result();
@@ -521,8 +531,8 @@ class DB {
     /**
      * @codeCoverageIgnore
      */
-    public function getTopPlayers() {
-        $sql = "SELECT username, points FROM minigames WHERE points > 0 ORDER BY points DESC LIMIT 10";
+    public function getTopPlayers($table = 'minigames') { // $table is never user input
+        $sql = "SELECT username, points FROM $table WHERE points > 0 ORDER BY points DESC LIMIT 10";
         $stmt = $this->db->prepare($sql);
     
         if ($stmt) {
@@ -544,17 +554,15 @@ class DB {
     }
     
 
-    /** MySQL Event that runs every 24 hours and deletes any deactivated account (status = 0) which has been deactivated more than 2 days ago (deldate < DATE_SUB(NOW(), INTERVAL 2 DAY))
+    /** MySQL Event that runs every 24 hours and deletes any deactivated account (status = 0) which has been deactivated more than 2 days ago (deldate is a unix timestamp)
      *  ==> Accounts stay deactivated min. 48 hours - max. 72 hours
      * 
-     * DELIMITER $$
      * CREATE EVENT auto_delete_deactivated_accounts
      *   ON SCHEDULE EVERY 24 HOUR
      *   ON COMPLETION PRESERVE
-     *   DO BEGIN
-     *     DELETE FROM users WHERE status = "0" AND deldate < DATE_SUB(NOW(), INTERVAL 2 DAY);
-     *   END;
-     * $$;
+     *   DO DELETE FROM users WHERE status = 0 AND deldate < UNIX_TIMESTAMP() - 172800;
+     * 
+     * Requires event_scheduler = ON (/etc/mysql/mariadb.conf.d/80-event-scheduler.cnf)
      * 
      * Ex.
      * | id | username    | region | email                | password                                                     | status | verifier | deldate    |
