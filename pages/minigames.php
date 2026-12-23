@@ -176,29 +176,23 @@ $db = new DB();
                 ownUsername = messageAsJson.name;
             } else if (messageAsJson.status == "Message") {
                 if(messageAsJson.answer){
-                    const username = "<?= isset($_SESSION['user']['username']) ? $_SESSION['user']['username'] : ''; ?>";
-                    if(username != ""){
-                        postAjax('../ajax/pixelGuesser.php', { username: username, points: (100+parseInt(messageAsJson.bonuspoints, 10)) }, function(responseText) {
+                    addChatMessage(messageAsJson.name, messageAsJson.message, messageAsJson.color, messageAsJson.answer);
+                    const loggedIn = <?= isset($_SESSION['user']['username']) ? 'true' : 'false' ?>;
+                    // Only the player who answered gets the points, not everyone in the room
+                    if(loggedIn && isFormSubmissionBlocked && ownUsername === messageAsJson.name){
+                        const earned = 100 + (parseInt(messageAsJson.bonuspoints, 10) || 0);
+                        postAjax('/ajax/pixelGuesser.php', { points: earned }, function(responseText) {
                             if (responseText === 'success') {
-                                addChatMessage(messageAsJson.name, messageAsJson.message, messageAsJson.color, messageAsJson.answer);
-                                if(ownUsername === messageAsJson.name){
-                                    let points = document.getElementById('gamePoints');
-                                    points.innerHTML = parseInt(points.innerHTML, 10)+100+parseInt(messageAsJson.bonuspoints, 10);
-                                    // Create the pointIndicator element
-                                    const pointIndicator = document.createElement('span');
-                                    pointIndicator.className = 'text-sm opacity-0 absolute text-[#00FF00] animate-moveUpAndFadeOut';
-                                    pointIndicator.textContent = '  +'+(100+parseInt(messageAsJson.bonuspoints, 10));
-                                    points.insertAdjacentElement('afterEnd', pointIndicator);
-                                    pointIndicator.addEventListener('animationend', function () {
-                                        // points.parentElement.removeChild(pointIndicator);
-                                    });
-                                }
+                                let points = document.getElementById('gamePoints');
+                                points.innerHTML = parseInt(points.innerHTML, 10) + earned;
+                                const pointIndicator = document.createElement('span');
+                                pointIndicator.className = 'text-sm opacity-0 absolute text-[#00FF00] animate-moveUpAndFadeOut';
+                                pointIndicator.textContent = '  +' + earned;
+                                points.insertAdjacentElement('afterEnd', pointIndicator);
                             } else {
                                 console.error('Error adding points');
                             }
                         });
-                    } else {
-                        addChatMessage(messageAsJson.name, messageAsJson.message, messageAsJson.color, messageAsJson.answer);
                     }
                     // Dynamically update leaderboard points
                     let leaderboardListItems = document.getElementById('leaderboardList').getElementsByTagName('li');
@@ -425,12 +419,10 @@ $db = new DB();
             <div id="bonus-bar" class="bonus-bar"></div>
             <div id='chatContainer' class='bg-darker w-full max-h-80 h-full p-2 flex flex-col-reverse overflow-auto twok:text-base fullhd:text-sm'></div>
             <?php 
-            if(isset($_SESSION['user']['email'], $_SESSION['user']['username'])){ 
+            if(isset($_SESSION['user']['username'])){ 
                 echo '<div class="text-xl">'.__("Points: "); 
                 $points = $db->getPoints($_SESSION['user']['username']); 
-                if($points !== false) { 
-                    echo "<span id='gamePoints' class='font-bold'>".$points."</span>"; 
-                }
+                echo "<span id='gamePoints' class='font-bold'>".(int)$points."</span>"; 
                 echo '</div>';
             } else {
                 echo "<div class='text-xl cursor-help' x-data=\"{ showNotice: false }\" x-cloak @mouseover='showNotice = true' @mouseout='showNotice = false'>".__('Points: ')."???
